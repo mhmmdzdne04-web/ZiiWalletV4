@@ -10,6 +10,23 @@ let chartInstance = null;
 const formatRp = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num);
 const todayISO = () => new Date().toISOString().split('T')[0];
 
+// --- TEMA TERANG / GELAP ---
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.documentElement.classList.toggle('dark', isDark);
+  localStorage.setItem('ru_theme', theme);
+  const icon = document.getElementById('themeIcon');
+  if (icon) icon.textContent = isDark ? '☀️' : '🌙';
+  const metaTheme = document.getElementById('meta-theme-color');
+  if (metaTheme) metaTheme.setAttribute('content', isDark ? '#020617' : '#f8fafc');
+  renderChart();
+}
+
+function toggleTheme() {
+  const current = localStorage.getItem('ru_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  applyTheme(current === 'dark' ? 'light' : 'dark');
+}
+
 function saveData() {
   localStorage.setItem('ru_accounts', JSON.stringify(accounts));
   localStorage.setItem('ru_transactions', JSON.stringify(transactions));
@@ -21,6 +38,7 @@ function switchPage(page) {
     const btn = document.getElementById(`nav-${p}`);
     btn.classList.toggle('tab-active', p === page);
     btn.classList.toggle('text-slate-600', p !== page);
+    btn.classList.toggle('dark:text-slate-400', p !== page);
   });
   renderAll();
 }
@@ -232,6 +250,43 @@ function importData(e) {
 }
 
 // --- RENDER ---
+function renderDashboardAccounts() {
+  const grid = document.getElementById('dashboard-accounts-grid');
+  if (!grid) return;
+  if (accounts.length === 0) {
+    grid.innerHTML = `<p class="text-sm text-slate-400 col-span-full py-4 text-center">Belum ada akun bank atau e-wallet.</p>`;
+    return;
+  }
+
+  const positiveTotal = accounts.reduce((sum, a) => {
+    const bal = getAccountBalance(a);
+    return bal > 0 ? sum + bal : sum;
+  }, 0);
+
+  grid.innerHTML = accounts.map(a => {
+    const bal = getAccountBalance(a);
+    const share = positiveTotal > 0 && bal > 0 ? Math.min(100, Math.round((bal / positiveTotal) * 100)) : 0;
+    const txCount = transactions.filter(t => t.accountId === a.id).length;
+    const balColor = bal < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100';
+
+    return `
+      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-sm truncate">${a.name}</span>
+          <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 shrink-0">${a.type}</span>
+        </div>
+        <p class="text-lg font-bold ${balColor}">${formatRp(bal)}</p>
+        <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div class="h-full bg-slate-900 dark:bg-slate-200 rounded-full transition-all" style="width: ${share}%"></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+          <span>${share}% porsi saldo</span>
+          <span>${txCount} transaksi</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
 function renderDashboard() {
   const totalBalance = accounts.reduce((sum, a) => sum + getAccountBalance(a), 0);
   document.getElementById('total-balance').textContent = formatRp(totalBalance);
@@ -244,12 +299,17 @@ function renderDashboard() {
   document.getElementById('month-income').textContent = formatRp(income);
   document.getElementById('month-expense').textContent = formatRp(expense);
 
+  renderDashboardAccounts();
   renderTxList('recent-tx-list', transactions.slice(0, 5));
   renderChart();
 }
 
 function renderChart() {
+  const canvas = document.getElementById('cashflowChart');
+  if (!canvas) return;
+  const isDark = document.documentElement.classList.contains('dark');
   const labels = [], incomeData = [], expenseData = [];
+
   for (let i = 5; i >= 0; i--) {
     const d = new Date();
     d.setMonth(d.getMonth() - i);
@@ -260,7 +320,7 @@ function renderChart() {
     expenseData.push(mTx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0));
   }
 
-  const ctx = document.getElementById('cashflowChart').getContext('2d');
+  const ctx = canvas.getContext('2d');
   if (chartInstance) chartInstance.destroy();
   chartInstance = new Chart(ctx, {
     type: 'bar',
@@ -274,8 +334,18 @@ function renderChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { position: 'bottom' } },
-      scales: { y: { beginAtZero: true, grid: { color: '#f1f5f9' } }, x: { grid: { display: false } } }
+      plugins: { legend: { position: 'bottom', labels: { color: isDark ? '#cbd5e1' : '#334155' } } },
+      scales: {
+        y: {
+          beginAtZero: true,
+          grid: { color: isDark ? '#1e293b' : '#f1f5f9' },
+          ticks: { color: isDark ? '#94a3b8' : '#64748b' }
+        },
+        x: {
+          grid: { display: false },
+          ticks: { color: isDark ? '#94a3b8' : '#64748b' }
+        }
+      }
     }
   });
 }
@@ -286,6 +356,7 @@ function setRekapPeriod(period) {
     const btn = document.getElementById(`period-${p}`);
     btn.classList.toggle('tab-active', p === period);
     btn.classList.toggle('text-slate-600', p !== period);
+    btn.classList.toggle('dark:text-slate-300', p !== period);
   });
   document.getElementById('rekap-date').classList.toggle('hidden', period !== 'daily');
   document.getElementById('rekap-month').classList.toggle('hidden', period !== 'monthly');
@@ -320,17 +391,19 @@ function renderTxList(containerId, list) {
   el.innerHTML = list.map(t => {
     const acc = accounts.find(a => a.id === t.accountId);
     const sign = t.type === 'income' ? '+' : '-';
-    const color = t.isTransfer ? 'text-slate-600' : (t.type === 'income' ? 'text-emerald-600' : 'text-rose-600');
+    const color = t.isTransfer
+      ? 'text-slate-600 dark:text-slate-300'
+      : (t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400');
     return `
       <div class="py-3 flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="text-sm font-medium truncate">${t.title}</p>
-          <p class="text-xs text-slate-400">${t.date} · ${acc ? acc.name : 'Akun dihapus'}</p>
+          <p class="text-xs text-slate-400 dark:text-slate-500">${t.date} · ${acc ? acc.name : 'Akun dihapus'}</p>
         </div>
         <div class="flex items-center gap-3 shrink-0">
           <span class="text-sm font-semibold ${color}">${sign}${formatRp(t.amount)}</span>
-          <button onclick="openTxModal('${t.id}')" class="text-xs font-medium text-slate-500 hover:text-slate-900">Edit</button>
-          <button onclick="deleteTransaction('${t.id}')" class="text-xs font-medium text-slate-400 hover:text-rose-600">Hapus</button>
+          <button onclick="openTxModal('${t.id}')" class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">Edit</button>
+          <button onclick="deleteTransaction('${t.id}')" class="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400">Hapus</button>
         </div>
       </div>`;
   }).join('');
@@ -339,20 +412,20 @@ function renderTxList(containerId, list) {
 function renderAccounts() {
   const grid = document.getElementById('accounts-grid');
   if (accounts.length === 0) {
-    grid.innerHTML = `<p class="text-sm text-slate-400 col-span-2 py-6 text-center bg-white border border-slate-200 rounded-2xl">Belum ada akun. Klik "+ Tambah Akun".</p>`;
+    grid.innerHTML = `<p class="text-sm text-slate-400 col-span-2 py-6 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">Belum ada akun. Klik "+ Tambah Akun".</p>`;
     return;
   }
   grid.innerHTML = accounts.map(a => `
-    <div class="bg-white border border-slate-200 rounded-2xl p-5 flex justify-between items-start gap-3">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex justify-between items-start gap-3">
       <div>
-        <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${a.type}</span>
+        <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${a.type}</span>
         <h3 class="text-base font-semibold mt-2">${a.name}</h3>
         <p class="text-xl font-bold mt-1">${formatRp(getAccountBalance(a))}</p>
-        <p class="text-xs text-slate-400 mt-1">Saldo awal: ${formatRp(a.initialBalance)}</p>
+        <p class="text-xs text-slate-400 dark:text-slate-500 mt-1">Saldo awal: ${formatRp(a.initialBalance)}</p>
       </div>
       <div class="flex gap-2">
-        <button onclick="openAccountModal('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">Edit</button>
-        <button onclick="deleteAccount('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50">Hapus</button>
+        <button onclick="openAccountModal('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>
+        <button onclick="deleteAccount('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50">Hapus</button>
       </div>
     </div>`).join('');
 }
@@ -363,7 +436,11 @@ function renderAll() {
   renderAccounts();
 }
 
+// Inisialisasi tanggal, tema, & render awal
 document.getElementById('rekap-date').value = todayISO();
 document.getElementById('rekap-month').value = todayISO().slice(0, 7);
 document.getElementById('rekap-year').value = new Date().getFullYear();
+
+const savedTheme = localStorage.getItem('ru_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+applyTheme(savedTheme);
 renderAll();
