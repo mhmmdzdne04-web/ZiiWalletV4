@@ -6,6 +6,7 @@ let accounts = JSON.parse(localStorage.getItem('ru_accounts')) || [
 let transactions = JSON.parse(localStorage.getItem('ru_transactions')) || [];
 let currentRekapPeriod = 'daily';
 let chartInstance = null;
+let isAppReady = false;
 
 const formatRp = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num);
 const todayISO = () => new Date().toISOString().split('T')[0];
@@ -14,41 +15,50 @@ const todayISO = () => new Date().toISOString().split('T')[0];
 function applyTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.classList.toggle('dark', isDark);
-  localStorage.setItem('ru_theme', theme);
+  try {
+    localStorage.setItem('ru_theme', theme);
+  } catch {}
   const icon = document.getElementById('themeIcon');
   if (icon) icon.textContent = isDark ? '☀️' : '🌙';
   const metaTheme = document.getElementById('meta-theme-color');
   if (metaTheme) metaTheme.setAttribute('content', isDark ? '#020617' : '#f8fafc');
-  renderChart();
+  if (isAppReady) renderChart();
 }
 
 function toggleTheme() {
-  const current = localStorage.getItem('ru_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const current = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
   applyTheme(current === 'dark' ? 'light' : 'dark');
 }
 
 function saveData() {
-  localStorage.setItem('ru_accounts', JSON.stringify(accounts));
-  localStorage.setItem('ru_transactions', JSON.stringify(transactions));
+  try {
+    localStorage.setItem('ru_accounts', JSON.stringify(accounts));
+    localStorage.setItem('ru_transactions', JSON.stringify(transactions));
+  } catch {}
 }
 
 function switchPage(page) {
   ['dashboard', 'rekap', 'akun'].forEach(p => {
-    document.getElementById(`page-${p}`).classList.toggle('hidden', p !== page);
+    const sec = document.getElementById(`page-${p}`);
+    if (sec) sec.classList.toggle('hidden', p !== page);
     const btn = document.getElementById(`nav-${p}`);
-    btn.classList.toggle('tab-active', p === page);
-    btn.classList.toggle('text-slate-600', p !== page);
-    btn.classList.toggle('dark:text-slate-400', p !== page);
+    if (btn) {
+      btn.classList.toggle('tab-active', p === page);
+      btn.classList.toggle('text-slate-600', p !== page);
+      btn.classList.toggle('dark:text-slate-400', p !== page);
+    }
   });
   renderAll();
 }
 
 function closeModal(id) {
-  document.getElementById(id).classList.add('hidden');
+  const el = document.getElementById(id);
+  if (el) el.classList.add('hidden');
 }
 
 function populateAccountSelect(selectId, selectedId = '') {
   const select = document.getElementById(selectId);
+  if (!select) return;
   if (accounts.length === 0) {
     select.innerHTML = `<option value="">Buat akun dulu di menu Bank & E-Wallet</option>`;
     return;
@@ -62,7 +72,7 @@ function populateAccountSelect(selectId, selectedId = '') {
 // --- TRANSAKSI (TAMBAH / EDIT / HAPUS) ---
 function openTxModal(txId = null) {
   const form = document.getElementById('txForm');
-  form.reset();
+  if (form) form.reset();
   document.getElementById('txEditId').value = '';
 
   if (txId) {
@@ -70,14 +80,16 @@ function openTxModal(txId = null) {
     if (!tx) return;
     document.getElementById('txModalTitle').textContent = 'Edit Transaksi';
     document.getElementById('txEditId').value = tx.id;
-    document.querySelector(`input[name="txType"][value="${tx.type}"]`).checked = true;
+    const radio = document.querySelector(`input[name="txType"][value="${tx.type}"]`);
+    if (radio) radio.checked = true;
     document.getElementById('txAmount').value = tx.amount;
     document.getElementById('txTitle').value = tx.title;
     document.getElementById('txDate').value = tx.date;
     populateAccountSelect('txAccount', tx.accountId);
   } else {
     document.getElementById('txModalTitle').textContent = 'Catat Transaksi';
-    document.querySelector('input[name="txType"][value="expense"]').checked = true;
+    const radio = document.querySelector('input[name="txType"][value="expense"]');
+    if (radio) radio.checked = true;
     document.getElementById('txDate').value = todayISO();
     populateAccountSelect('txAccount');
   }
@@ -159,7 +171,7 @@ function saveTransfer(e) {
 // --- AKUN BANK & E-WALLET ---
 function openAccountModal(accId = null) {
   const form = document.getElementById('accountForm');
-  form.reset();
+  if (form) form.reset();
   document.getElementById('accEditId').value = '';
 
   if (accId) {
@@ -305,6 +317,7 @@ function renderDashboard() {
 }
 
 function renderChart() {
+  if (typeof Chart === 'undefined') return;
   const canvas = document.getElementById('cashflowChart');
   if (!canvas) return;
   const isDark = document.documentElement.classList.contains('dark');
@@ -384,6 +397,7 @@ function renderRekap() {
 
 function renderTxList(containerId, list) {
   const el = document.getElementById(containerId);
+  if (!el) return;
   if (list.length === 0) {
     el.innerHTML = `<p class="text-sm text-slate-400 py-4 text-center">Belum ada transaksi.</p>`;
     return;
@@ -402,8 +416,8 @@ function renderTxList(containerId, list) {
         </div>
         <div class="flex items-center gap-3 shrink-0">
           <span class="text-sm font-semibold ${color}">${sign}${formatRp(t.amount)}</span>
-          <button onclick="openTxModal('${t.id}')" class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">Edit</button>
-          <button onclick="deleteTransaction('${t.id}')" class="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400">Hapus</button>
+          <button type="button" onclick="openTxModal('${t.id}')" class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">Edit</button>
+          <button type="button" onclick="deleteTransaction('${t.id}')" class="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400">Hapus</button>
         </div>
       </div>`;
   }).join('');
@@ -411,6 +425,7 @@ function renderTxList(containerId, list) {
 
 function renderAccounts() {
   const grid = document.getElementById('accounts-grid');
+  if (!grid) return;
   if (accounts.length === 0) {
     grid.innerHTML = `<p class="text-sm text-slate-400 col-span-2 py-6 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">Belum ada akun. Klik "+ Tambah Akun".</p>`;
     return;
@@ -424,8 +439,8 @@ function renderAccounts() {
         <p class="text-xs text-slate-400 dark:text-slate-500 mt-1">Saldo awal: ${formatRp(a.initialBalance)}</p>
       </div>
       <div class="flex gap-2">
-        <button onclick="openAccountModal('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>
-        <button onclick="deleteAccount('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50">Hapus</button>
+        <button type="button" onclick="openAccountModal('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">Edit</button>
+        <button type="button" onclick="deleteAccount('${a.id}')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50">Hapus</button>
       </div>
     </div>`).join('');
 }
@@ -441,6 +456,10 @@ document.getElementById('rekap-date').value = todayISO();
 document.getElementById('rekap-month').value = todayISO().slice(0, 7);
 document.getElementById('rekap-year').value = new Date().getFullYear();
 
-const savedTheme = localStorage.getItem('ru_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+let savedTheme = 'light';
+try {
+  savedTheme = localStorage.getItem('ru_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+} catch {}
 applyTheme(savedTheme);
+isAppReady = true;
 renderAll();
